@@ -1,0 +1,206 @@
+# Vetted Tooling Landscape (researched & license-verified, 2026-06)
+
+Open-source tools worth integrating, per lane. Every entry was checked
+against its repo for **license**, **maintenance signal** (recent releases /
+commit activity), and **fidelity evidence** (benchmarks where they exist).
+Verdicts use the trust rubric below. Re-verify before adoption — this
+landscape moves fast (snapshot: June 2026).
+
+## Trust rubric
+
+A tool earns **ADOPT** only if it clears all four gates:
+
+| Gate | Test |
+|---|---|
+| **License** | Permissive (MIT/BSD/Apache-2.0) for anything that might ship; GPL/AGPL tools only process-isolated or internal-only, recorded in a license register |
+| **Maintenance** | Release or meaningful commits within ~6 months; not a one-person abandonware risk for a core dependency |
+| **Evidence** | Independent benchmark or production reputation, not just a README claim |
+| **Integration cost** | Fits as a *component* in our pipeline — we adopt libraries and patterns, never migrate to someone else's framework runtime |
+
+**EVALUATE** = promising, needs a bounded pilot before adoption.
+**AVOID** = license, staleness, or lock-in disqualifies it.
+
+---
+
+## Lane 1 — PDF text & layout (docs 01–02)
+
+| Tool | License | Verdict | Why |
+|---|---|---|---|
+| **Docling** (IBM / Linux Foundation) | MIT (code), Apache-2.0 (VLM) | **ADOPT** | Best fidelity/license/maintenance combo; structured `DoclingDocument` output; 97.9% complex-table cell accuracy in an independent benchmark; peer-reviewed (AAAI 2025) |
+| **pdfplumber** | MIT | **ADOPT** | License-clean text + geometry; the natural permissive fallback to PyMuPDF |
+| **pypdf** | BSD-3 | **ADOPT** | PDF operations (split/merge); not an extractor |
+| **PyMuPDF** | ⚠️ **AGPL-3.0** | **KEEP, FLAGGED** | Fastest extractor (~8–12× pdfplumber) — fine for an internal, non-distributed pipeline, but AGPL obligations trigger on distribution or network service. Record in the license register; keep pdfplumber/Docling as the exit path |
+| **MinerU** | ⚠️ Custom Apache-derivative (relicensed from AGPL, 2026-04) | EVALUATE | Strong all-rounder, esp. mixed/scanned; read the custom license clauses first |
+| **unstructured** (OSS) | Apache-2.0 | EVALUATE | Great typed-element model (`Title/Table/NarrativeText` + page/coords) for normalization; weak on complex tables; heavy dependency tree — vendor selectively |
+| **markitdown** (Microsoft) | MIT | EVALUATE | One-call Office/PDF→Markdown convenience; lossy on complex tables — first-pass only |
+| **Apache Tika** | Apache-2.0 | EVALUATE | Format detection + text fallback across 1000+ types; JVM service |
+| **marker** | ⛔ GPL + revenue-gated weights | AVOID | License double-bind for integration |
+| **MegaParse** | Apache-2.0, stale (no release ~15 mo) | AVOID | Superseded by Docling/MinerU |
+
+**Rasterizer prerequisite (image/vision PDF lanes).** The table above vets
+PDF *extractors* but is light on the **rasterizer** that image/vision read
+paths silently depend on. Many "PDF→image" and VLM read paths shell out to
+**`pdftoppm` (Poppler)** to render pages, and many convenience wrappers do
+the same under the hood. Treat the rasterizer as a **HARD PREREQUISITE** for
+any image/vision PDF lane — Poppler (`pdftoppm`) or an equivalent must be on
+`PATH`. Field observation: on a box where Poppler was absent, every PDF was
+*reached* instantly (path resolved, bytes readable) and then failed at
+render — `pdftoppm failed: Command 'pdftoppm' not found or is in an unsafe
+location`. The whole corpus looked "unavailable," but storage was fine: a
+missing local binary, not connectivity. This is its own failure class —
+**reachable ≠ parseable**: a source can be located and opened yet remain
+unrenderable because a downstream binary is missing, distinct from
+not-found / permission / timeout (good-practice treatment in doc 05).
+License note: Poppler is **GPL-2/3** — process-isolated CLI use is fine;
+record it in the license register alongside the PyMuPDF/AGPL flag.
+
+## Lane 2 — Table extraction (docs 02–03)
+
+| Tool | License | Verdict | Why |
+|---|---|---|---|
+| **gmft** | MIT | **ADOPT (pilot first)** | Wraps Microsoft Table-Transformer; CPU-only, light deps; strong on scientific/standards tables; CSV-native — the prime candidate to cut our table defect classes (A2–A6) |
+| **Camelot v2** | MIT | **ADOPT (pilot first)** | Deterministic "lattice" extraction for *ruled* tables — ideal for engineering-code tables; new ML flavor for borderless |
+| **table-transformer** (Microsoft) | MIT | ADOPT via gmft | The underlying SOTA structure model; use raw only to fine-tune |
+| **tabula-py** | MIT, slowing | AVOID | Camelot covers it, fresher |
+
+## Lane 3 — OCR & scans (doc 11)
+
+| Tool | License | Verdict | Why |
+|---|---|---|---|
+| **PaddleOCR / PP-StructureV3** | Apache-2.0 | **ADOPT** | Best permissive accuracy incl. table/layout structure (96.3% OmniDocBench); only friction is the PaddlePaddle dependency |
+| **Tesseract** | Apache-2.0 | **ADOPT (baseline)** | Mature CPU fallback for clean printed text |
+| **docTR** | Apache-2.0 | EVALUATE | Fully-permissive modular alternative if the Paddle dep is unwanted |
+| **olmOCR** (AllenAI) | Apache-2.0 | EVALUATE | Top-tier VLM OCR (equations, hard scans); needs ≥12 GB GPU |
+| **OpenCV** preprocessing | Apache-2.0 | **ADOPT** | Deskew/denoise + **Laplacian-variance blur gate** — a cheap, defensible "scan too blurry → stays provisional" signal |
+| **surya** | ⚠️ weights free <$5M revenue | EVALUATE | Excellent, but revenue-thresholded weights — check applicability |
+| **unpaper** | ⛔ GPL-2.0 | CLI-only if at all | OpenCV covers the need permissively |
+| **Nougat** (Meta) | ⛔ NC weights, abandoned | AVOID | Superseded |
+| **LayoutParser** | Apache-2.0, discontinued | AVOID | Use Docling/Paddle layout instead |
+
+## Lane 4 — Excel logic & Office (doc 09)
+
+| Tool | License | Verdict | Why |
+|---|---|---|---|
+| **openpyxl** | MIT | **ADOPT** | Reads formula strings + cell graph; the universal base (slow cadence, stable) |
+| **python-calamine** | MIT (Rust core) | **ADOPT** | Fastest bulk *data* reads (pandas `engine="calamine"`) |
+| **formulas** | ⚠️ EUPL-1.1 (reciprocal, incl. SaaS) | EVALUATE, arm's length | Best-maintained formula evaluator + dependency DAG; use as a *library/CLI oracle* generating expected outputs for hand-ported code — don't redistribute derivatives; counsel check before bundling |
+| **xlcalculator** | MIT | EVALUATE | The only permissive evaluator; narrower function coverage, stale releases — copyleft-free fallback |
+| **pycel / koala2** | ⛔ GPL-3.0 | AVOID in product | Internal one-off migration use only |
+| **oletools / olevba** | BSD-2 (core) | **ADOPT, caveat** | VBA macro source extraction; ⚠️ its optional `pcodedmp` dep is GPLv3 — skip the P-code path |
+| **python-docx / python-pptx** | MIT | **ADOPT** | De-facto structured Word/PPT access (headings, tables, shapes, styles) |
+| **mammoth** | BSD-2 | **ADOPT** | docx → *semantic* Markdown via styles — exactly the D3 report-template extraction |
+
+**Key finding:** there is **no actively-maintained, permissive, high-coverage
+Excel formula evaluator**. The working pattern: `openpyxl` reads the formula
+graph → `formulas` (arm's length) recalculates as the *test oracle* → the
+ported Python is hand/agent-written and verified against the oracle on
+`cached_ok` cells (GP-28).
+
+## Lane 5 — CSV / delimited / validation (doc 10)
+
+| Tool | License | Verdict | Why |
+|---|---|---|---|
+| **CleverCSV** | MIT | **ADOPT** | Research-grade dialect detection (~97%, +21% over stdlib `Sniffer`) — the front door for every delimited file (GP-32 automated) |
+| **frictionless-py** | MIT | **ADOPT** | Table Schema + Data Package **metadata sidecars** — a standard for exactly our GP-34 convention sidecar |
+| **pandera** | MIT | **ADOPT** | Lightweight in-pipeline dataframe schema asserts |
+| **csvkit** | MIT | ADOPT (CLI tier) | Shell-level inspection/wrangling |
+| **Great Expectations** | Apache-2.0 | EVALUATE | Heavyweight; only if a governed expectation catalog is needed |
+| **visions** | ⚠️ BSD-4 (advertising clause) | EVALUATE | Type inference; minor compliance friction |
+
+## Lane 6 — Imagery & photo evidence (doc 11)
+
+| Tool | License | Verdict | Why |
+|---|---|---|---|
+| **ImageHash** | BSD-2 | **ADOPT** | Perceptual hashing (pHash + Hamming threshold) for dated-series dedup |
+| **Pillow / ExifRead** | MIT-CMU / BSD-3 | **ADOPT** | In-process EXIF capture metadata |
+| **ExifTool** | ⚠️ GPL or Artistic | ADOPT as separate process | Gold standard for full IPTC/XMP/GPS; process isolation keeps our code clear |
+| **Qwen-VL family** (open VLM) | Apache-2.0 | **ADOPT (self-host track)** | Strongest open VLM for on-prem photo description of confidential archives |
+| Hosted vision (Claude/GPT) | proprietary API | ADOPT (default track) | Highest quality where data sensitivity permits; all VLM output enters the provisional→verified gate as a *claim* |
+| **Florence-2** | MIT | EVALUATE | Cheap captioning/region tasks, not rich description |
+| **PaliGemma 2** | ⚠️ Gemma license (non-OSI) | EVALUATE | Review use restrictions first |
+
+## Lane 7 — Chunking, retrieval & evaluation patterns (docs 14–15)
+
+Expanded with license-screened verdicts and primary-source evidence in
+[doc 14 (chunking & embedding)](14-chunking-and-embedding.md) and
+[doc 15 (retrieval evaluation)](15-retrieval-evaluation.md). Patterns to
+**borrow** (not frameworks to migrate to):
+
+| Component / pattern | Source | License | Why |
+|---|---|---|---|
+| **HybridChunker + contextualize()** | Docling | MIT | Structure-aware chunking that never slices tables/headings; metadata-enriched chunk text |
+| **Contextual Retrieval** | Anthropic (technique) | n/a | Prepend 50–100-token context per chunk before embedding; ~35–67% retrieval-failure reduction reported |
+| **Ingestion dedup via content-hash docstore** | LlamaIndex `IngestionPipeline` | MIT | Borrow the pattern: hash → skip re-ingest |
+| **Human-in-the-loop chunk review** | RAGFlow | Apache-2.0 | Visual accept/correct before promotion — mirrors our provisional→verified gate |
+| **RAGAS context precision/recall** | RAGAS | Apache-2.0 | Puts a number on "did chunking surface the right material" |
+| **Citation ID = doc version + content hash** | RAG-citation writeups | pattern | Provenance bound as structured metadata, not answer text — fabrication-resistant; matches our fail-closed citation contract |
+| LangChain loader wrappers | — | — | **AVOID**: indirection + churn; call the underlying libraries directly |
+| LlamaParse (SaaS) | — | proprietary | **AVOID** for private archives: data egress + lock-in |
+
+## Lane 8 — CAD geometry, B-rep & 2D drawings (doc 21)
+
+License-verified firsthand against each repo (a rate-limited multi-agent pass had
+abstained on the licenses — see the orchestration caveat below). The kernel is
+LGPL; most of the usable Python layer is permissive.
+
+| Tool | License | Verdict | Why |
+|---|---|---|---|
+| **pythonocc-core** (OCCT bindings) | LGPL-3.0 (kernel LGPL-2.1+exc) | **ADOPT, internal** | Most complete STEP/IGES data-exchange + tessellation; **confirmed: OCCT 7.9 writes AP242**. Import-safe for permissive code; keep replaceable |
+| **CadQuery / build123d** | Apache-2.0 | **ADOPT** | Pythonic parametric BREP authoring on OCCT (via OCP) — the variant-generation engine |
+| **cascadio** | MIT | **ADOPT** | pip STEP→GLB via OCCT, **no compile** — the light viz/derivative path for trimesh |
+| **manifold3d** | Apache-2.0 | **ADOPT** | Guaranteed-watertight mesh Boolean (Blender/OpenSCAD's kernel); pushes 3MF + glTF `EXT_mesh_manifold` over lossy STL |
+| **ezdxf** | MIT | **ADOPT** | DXF read/write + title-block/entity extraction (DXF only — DWG needs ODA) |
+| **trimesh / meshio** | MIT | **ADOPT** | Mesh I/O + glTF/3MF derivatives (trimesh glTF needs `networkx`) |
+| **ODA File Converter** | free, **proprietary EULA** | KEEP, FLAGGED | DWG↔DXF (all versions) with no AutoCAD seat; external install, never bundle |
+| **FreeCAD 1.0** (`freecadcmd`) | LGPL | EVALUATE | Headless batch convert; InventorLoader addon claims native `.ipt` read — **pilot, unverified** |
+| **LibreDWG** | ⛔ **GPL-3.0** | CLI-only | DWG reader ~complete, writer older-versions; copyleft → arms-length subprocess only |
+| **Datakit CrossCad/Ware** | commercial SDK | (paid) | The only non-seat native SolidWorks/Inventor reader |
+| **CAD-AI: UV-Net, AAGNet, DeepCAD, MFCAD** | **MIT** | EVALUATE | B-rep feature recognition + embeddings + datasets — commercial-OK (UV-Net has no pretrained weights) |
+| **CAD-AI: cadrille, CAD-Coder** | Apache-2.0 | EVALUATE | text/image → CadQuery code; commercial-OK |
+| **CAD-AI: CAD-Recode, Point2CAD, BRepNet** | ⛔ **CC-BY-NC** | AVOID in product | Strong point-cloud/B-rep models but **non-commercial** — research/prototype only |
+
+**Key finding:** the most valuable native formats (SolidWorks/Inventor/Parasolid)
+have **no OSS reader** — extraction is license-free only on neutral formats
+(STEP/IGES/Parasolid-via-export); native read is seat-gated. Half the best CAD-AI
+models are CC-BY-NC and cannot ship.
+
+> **Orchestration caveat (carries to [doc 06](06-multi-agent-orchestration.md)):** a fan-out deep-research run
+> degraded twice — its *synthesis* agent returned a stub, and the *verify* phase
+> was API-rate-limited into mass abstentions. The recovery: **hand-synthesize from
+> the verifier's per-claim log** (the votes survived even when the summary didn't)
+> and **re-verify decision-critical facts (licenses) firsthand**. Never adopt a
+> license from a rate-limited verifier's abstain.
+
+---
+
+## License register (flags to carry)
+
+| Dependency | License | Containment |
+|---|---|---|
+| PyMuPDF | AGPL-3.0 | Internal-only; never distribute/serve; exit path = pdfplumber/Docling |
+| Poppler (`pdftoppm`) | GPL-2/3 | Rasterizer prerequisite for image/vision PDF lanes; separate-process CLI invocation only |
+| formulas | EUPL-1.1 | Arm's-length oracle use; no derivative redistribution |
+| ExifTool | GPL/Artistic | Separate-process invocation only |
+| pcodedmp (oletools extra) | GPL-3.0 | Excluded from installs |
+| surya weights | OpenRail-M (<$5M rev) | Verify threshold before use |
+| marker, pycel, koala2, unpaper | GPL family | Not integrated |
+| pythonocc-core / OCCT / OCP | LGPL | Import-safe (dynamic); keep replaceable; don't statically vendor |
+| LibreDWG | GPL-3.0 | Separate-process CLI only; ODA File Converter is the permissive-by-EULA exit |
+| ODA File Converter | proprietary (free) | External install; never bundle/redistribute |
+| CAD-Recode / Point2CAD / BRepNet | CC-BY-NC(-SA) | Research/prototype only; excluded from any shipped/client pipeline |
+| Datakit CrossCad/Ware | commercial | Paid SDK; only path to native SW/Inventor read without a seat |
+
+## Credible written resources (verified)
+
+1. Docling technical report (AAAI 2025) — arxiv.org/abs/2501.17887
+2. OmniDocBench (CVPR 2025) document-parsing benchmark — github.com/opendatalab/OmniDocBench
+3. CleverCSV dialect-detection paper — van den Burg et al., *Data Mining and Knowledge Discovery* 33 (2019)
+4. EuSpRIG spreadsheet-risk research & horror stories — eusprig.org (the evidence base for GP-28/30: ~88% of spreadsheets contain errors)
+5. Frictionless Data specifications (Table Schema / Data Package) — specs.frictionlessdata.io
+6. Anthropic Contextual Retrieval — anthropic.com/news/contextual-retrieval
+7. RAGAS retrieval-quality metrics — github.com/explodinggraphs/ragas
+
+---
+
+*Snapshot 2026-06. Tools age; verdicts don't transfer across years. Re-run
+the rubric before adopting anything from this page.*
